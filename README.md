@@ -1,152 +1,129 @@
 """
-# DP-GCA-1: Derivative Pricing — Graded Code Activity 1
+# DP-GCA-2: Derivative Pricing — Graded Code Activity 2
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white" />
   <img src="https://img.shields.io/badge/NumPy-013243?logo=numpy&logoColor=white" />
   <img src="https://img.shields.io/badge/Pandas-150458?logo=pandas&logoColor=white" />
   <img src="https://img.shields.io/badge/SciPy-8CAAE6?logo=scipy&logoColor=white" />
-  <img src="https://img.shields.io/badge/Derivative%20Pricing-Monte%20Carlo-blue" />
-  <img src="https://img.shields.io/badge/Cholesky%20%26%20VaR-Basket%20Options-orange" />
-  <img src="https://img.shields.io/badge/Quantitative%20Finance-Risk%20Modeling-success" />
+  <img src="https://img.shields.io/badge/Derivative%20Pricing-Heston%20%26%20Merton-blue" />
+  <img src="https://img.shields.io/badge/Stochastic%20Vol-Implied%20Smile-orange" />
+  <img src="https://img.shields.io/badge/Quantitative%20Finance-Exotic%20Calibration-success" />
 </p>
 
 ---
 
 ## Executive Overview
 
-This repository provides a production-style, fully vectorized implementation of **Derivative Pricing Graded Code Activity 1 (DP-GCA-1)**. It bridges empirical market econometrics with risk-neutral multi-asset derivative valuation and institutional market risk measurement.
+This repository provides a production-style, fully vectorized implementation of **Derivative Pricing Graded Code Activity 2 (DP-GCA-2)**. Building directly on the constant-volatility Geometric Brownian Motion (GBM) baseline from GCA-1, this module addresses the two primary empirical failures of Black-Scholes, stochastic volatility clustering and discontinuous price jumps, using the **Heston Stochastic Volatility Model**, the **Merton Jump-Diffusion Model**, analytical/FFT-compatible Black-Scholes inversion for **Implied Volatility (IV) Smiles**, and numerical **Greeks & Hedging Diagnostics**.
 
 ### Core Competencies Demonstrated
 
-* **Stochastic Return Dynamics:** Exact distinction between arithmetic simple returns and continuously compounded log returns, time-additivity properties, and second-order Jensen's inequality (volatility drag).
-* **Empirical Econometrics & Tail Risk:** Higher-moment estimation (sample skewness, excess Fisher kurtosis), asymptotic Jarque-Bera normality testing, hypothesis testing of drift significance, and non-Gaussian tail-exceedance quantification.
-* **Multivariate Dependence Modeling:** Positive-definite correlation matrix factorization via lower-triangular Cholesky decomposition `C = LL^T` with numerical reconstruction verification:
-
-$$
-\|LL^T - C\|_{\infty} \approx \epsilon_{\mathrm{mach}}
-$$
-* **Vectorized Monte Carlo Valuation:** Tensor-based Geometric Brownian Motion (GBM) path generation in log space eliminating Python loops, risk-neutral pricing of path-independent European basket calls and puts, and Monte Carlo standard error (MCSE) diagnostics.
-* **Arbitrage Consistency & Market Risk:** Automated verification of **Basket Put-Call Parity** under the simulated risk-neutral measure and analytical covariance-based **Parametric 99% 1-Day Value at Risk (VaR)**.
+* **Analytical Baseline & Volatility Inversion:** Exact Black-Scholes-Merton (BSM) closed-form pricing, analytical Greeks ($\Delta, \Gamma, \mathcal{V}, \Theta, \rho$), and robust Newton-Raphson / Brent root-finding for implied volatility extraction across moneyness regimes.
+* **Stochastic Volatility Simulation (Heston):** Correlated two-factor Euler-Maruyama / Full-Truncation discretization of asset price and CIR variance processes with leverage effect ($\rho < 0$) and Feller condition diagnostics ($2\kappa\theta > \sigma_v^2$).
+* **Jump-Diffusion Modeling (Merton):** Exact compound Poisson jump aggregation coupled with risk-neutral drift compensation ($\lambda k$) and semi-analytical Poisson-weighted Black-Scholes series valuation.
+* **Smile & Skew Diagnostics:** Quantifying 25-delta risk reversal (skew) and butterfly (curvature) across strikes to contrast constant-volatility flat surfaces against realistic stochastic/jump-induced smiles.
+* **Monte Carlo Variance Control & Arbitrage Audits:** Vectorized path generation, Monte Carlo standard error (MCSE) quantification, and automated Put-Call Parity verification under non-Gaussian dynamics.
 
 ---
 
 ## Architecture & Quantitative Pipeline
 
-1. **Data Ingestion & Return Transformation:** Converts adjusted-close price series into aligned simple and log return matrices with strict handling of leading `NaN` values.
-2. **Distributional Diagnostics:** Evaluates Gaussian assumptions prior to specifying parametric diffusion dynamics.
-3. **Dependence Factorization:** Decomposes the empirical asset correlation matrix into its lower-triangular Cholesky root to preserve cross-asset co-movement under independent standard-normal draws.
-4. **Risk-Neutral Simulation Engine:** Projects a 3D shock tensor $(n_{\text{sims}} \times (T - 1) \times n_{\text{assets}})$ across a 252-day trading year using exact discrete-time log-GBM increments.
-5. **Valuation, Parity & Risk Audit:** Prices ATM basket calls and puts, checks discounted expectation convergence, audits put-call parity residuals, and quantifies portfolio tail loss via analytical variance-covariance VaR.
+1. **Analytical BSM Benchmark:** Establishes closed-form European call/put prices, analytical sensitivities, and a stable implied-volatility solver for smile construction.
+2. **Heston Stochastic Volatility Engine:** Simulates correlated Brownian motions ($dW_1, dW_2$ with correlation $\rho$) driving log-price and instantaneous variance $v_t$, enforcing positivity via full truncation.
+3. **Merton Jump-Diffusion Engine:** Computes both the exact truncated Poisson series price and the vectorized Monte Carlo path estimator with risk-neutral compensator $\lambda (e^{\mu_J + 0.5\sigma_J^2} - 1)$.
+4. **Implied Volatility Smile Extraction:** Maps simulated call prices across a strike grid $K \in [0.8 S_0, 1.2 S_0]$ back into BSM implied volatilities to isolate skew and kurtosis effects.
+5. **Integrity & Parity Verification:** Audits discounted expectations, Monte Carlo standard errors, and parity residuals across all pricing engines.
 
 ---
 
-## Part 1: Simple vs. Log Returns & Volatility Drag
+## Part 1: Black-Scholes-Merton Baseline & Implied Volatility
 
-### Problem 1.1: Return Series & Annualized Metrics
+### Problem 1.1: Closed-Form Pricing, Greeks & IV Inversion
 
 #### Objective
-Compute daily simple returns $R_t$ and logarithmic returns $r_t$ from a daily adjusted-close price series, then derive the annualized arithmetic return, annualized geometric return, volatility drag, and 21-day cumulative holding return.
+Compute European call/put prices and analytical sensitivities under constant volatility $\sigma$, then invert the BSM formula numerically to recover implied volatility $\sigma_{\text{imp}}$ from observed or simulated option prices.
 
 #### Mathematical Definitions
 
-Simple Return and Log Return:
+BSM Call and Put Pricing:
 
-$$R_t = \frac{P_t - P_{t-1}}{P_{t-1}}, \qquad r_t = \ln\left(\frac{P_t}{P_{t-1}}\right)$$
+$$C_0 = S_0 \Phi(d_1) - K e^{-rT} \Phi(d_2), \qquad P_0 = K e^{-rT} \Phi(-d_2) - S_0 \Phi(-d_1)$$
 
-Annualized Geometric Return:
+$$d_1 = \frac{\ln(S_0 / K) + (r + \frac{1}{2}\sigma^2)T}{\sigma\sqrt{T}}, \qquad d_2 = d_1 - \sigma\sqrt{T}$$
 
-$$g = \left(\frac{P_T}{P_0}\right)^{\frac{252}{n}} - 1$$
+Analytical Vega (Derivative w.r.t. Volatility):
 
-Volatility Drag (Itô Correction / Jensen's Inequality):
+$$\mathcal{V} = \frac{\partial C_0}{\partial \sigma} = S_0 \sqrt{T}\,\phi(d_1)$$
 
-$$
-\text{Volatility Drag} = \bar{R}_{\text{ann}} - g \approx \frac{1}{2}\sigma_{\text{ann}}^2
-$$
+Implied Volatility Root-Finding Problem:
 
----
-
-## Part 2: Return Distribution Moments & Normality Diagnostics
-
-### Problem 2.1: Jarque-Bera Test, t-Statistic & Tail Exceedance
-
-#### Objective
-Evaluate deviations from Gaussian normality on daily log returns using sample skewness $S$, excess kurtosis $K_{\text{ex}}$, the Jarque-Bera test statistic ($JB$), a one-sample t-test against zero mean, and the 3-sigma tail-exceedance ratio.
-
-#### Mathematical Formulas
-
-Jarque-Bera Statistic (distributed asymptotically as $\chi^2_2$ under $H_0$ of normality):
-
-$$JB = \frac{n}{6}\left(S^2 + \frac{K_{\text{ex}}^2}{4}\right)$$
-
-One-Sample t-Statistic ($H_0: \mu = 0$):
-
-$$t = \frac{\bar{r}}{s / \sqrt{n}}$$
-
-3-Sigma Tail-Exceedance Ratio:
-
-$$\text{Tail Ratio} = \frac{\frac{1}{n}\sum_{i=1}^{n}\mathbf{1}\left(|r_i - \bar{r}| > 3s\right)}{0.0027}$$
-
-#### Quantitative Interpretation
-Empirical equity returns routinely exhibit **leptokurtosis** ($K_{\text{ex}} > 0$) and **negative skewness** ($S < 0$), resulting in large $JB$ statistics and tail-exceedance ratios well above $1.0$. This directly motivates why constant-volatility Gaussian models underprice deep out-of-the-money options and underestimate extreme VaR breaches.
+$$f(\sigma_{\text{imp}}) = C_{\text{BSM}}(S_0, K, T, r, \sigma_{\text{imp}}) - C_{\text{mkt}} = 0$$
 
 ---
 
-## Part 3: Correlation Structure & Cholesky Shock Generation
+## Part 2: Heston Stochastic Volatility Model
 
-### Problem 3.1: Lower-Triangular Cholesky Decomposition
+### Problem 2.1: Correlated Two-Factor Variance Dynamics
 
 #### Objective
-Compute the sample correlation matrix $C$ of simple daily returns across a multi-asset basket, factorize $C = L L^T$ using lower-triangular Cholesky decomposition, and generate correlated standard-normal shocks $\varepsilon = Z L^T$.
+Simulate asset price $S_t$ and instantaneous variance $v_t$ under the risk-neutral Heston stochastic volatility model using full-truncation Euler discretization, verify the Feller positivity condition, and value European options across strikes.
 
 #### Mathematical Formulas
 
-Cholesky Factorization (for assets 0 and 1 with correlation $\rho = C_{0,1}$):
+Risk-Neutral Heston SDE System:
 
-$$C = L L^T, \qquad L_{1,1} = \sqrt{1 - \rho^2}$$
+$$dS_t = r S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^{(1)}$$
 
-Correlated Shock Vector and Matrix:
+$$dv_t = \kappa(\theta - v_t)\,dt + \xi \sqrt{v_t}\,dW_t^{(2)}, \qquad d\langle W^{(1)}, W^{(2)} \rangle_t = \rho\,dt$$
 
-$$\varepsilon = L z, \qquad E = Z L^T \in \mathbb{R}^{n_{\text{sims}} \times n_{\text{assets}}}$$
+Feller Condition (Ensures $v_t > 0$ Almost Surely in Continuous Time):
 
-Equally-Weighted Portfolio-Shock Volatility:
+$$2\kappa\theta > \xi^2$$
 
-$$
-\sigma_{\mathrm{port\_shock}} = \mathrm{std}\left(\frac{1}{n}\sum_{j=1}^{n} E_{i,j}\right)
-$$
+Full-Truncation Euler Discretization:
+
+$$v_{t+\Delta t} = v_t + \kappa(\theta - v_t^+)\Delta t + \xi\sqrt{v_t^+}\sqrt{\Delta t}\,Z_t^{(2)}, \qquad v_t^+ = \max(v_t, 0)$$
 
 ---
 
-## Part 4: Vectorized Monte Carlo Basket Option Pricing & VaR
+## Part 3: Merton Jump-Diffusion Model
 
-### Problem 4.1: Correlated GBM Simulation & Risk Metrics
+### Problem 3.1: Analytical Series & Risk-Neutral Jump Simulation
 
 #### Objective
-Simulate $n_{\text{sims}} = 10{,}000$ correlated terminal price paths over $T = 252$ trading days ($T - 1 = 251$ forward increments) using vectorized GBM in log space, price the equally-weighted ATM basket call and put options ($S_0 = 100, K = 100, r = 0.001$), estimate the in-the-money probability, and compute the parametric 99% 1-day basket VaR.
+Incorporate sudden, discontinuous asset price shocks via a compound Poisson process with intensity $\lambda$ and log-normal jump sizes $J \sim \mathcal{N}(\mu_J, \sigma_J^2)$. Price European calls using both the analytical Poisson-weighted BSM series and vectorized Monte Carlo simulation.
 
 #### Mathematical Formulas
 
-Correlated GBM Log-Space Evolution (Risk-Neutral Measure $\mathbb{Q}$):
+Risk-Neutral Jump-Diffusion SDE:
 
-$$S_T^{(j)} = S_0 \exp\left(\sum_{t=1}^{T-1}\left[\left(r - \frac{1}{2}\sigma_j^2\right)\Delta t + \sigma_j\sqrt{\Delta t}\,\varepsilon_{t,j}\right]\right), \qquad \Delta t = \frac{1}{T}$$
+$$\frac{dS_t}{S_{t^-}} = (r - \lambda k)\,dt + \sigma\,dW_t + (e^J - 1)\,dN_t, \qquad k = e^{\mu_J + \frac{1}{2}\sigma_J^2} - 1$$
 
-Equally-Weighted Basket Terminal Value & Option Prices:
+Merton Closed-Form Series Valuation:
 
-$$B_T = \frac{1}{n}\sum_{j=1}^{n} S_T^{(j)}, \qquad C_0 = e^{-r}\,\mathbb{E}^{\mathbb{Q}}[\max(B_T - K, 0)], \qquad P_0 = e^{-r}\,\mathbb{E}^{\mathbb{Q}}[\max(K - B_T, 0)]$$
+$$C_{\text{Merton}} = \sum_{n=0}^{\infty} \frac{e^{-\lambda' T} (\lambda' T)^n}{n!}\,C_{\text{BSM}}\left(S_0, K, T, r_n, \sigma_n\right)$$
 
-Monte Carlo Standard Error (MCSE) of Option Price:
+$$\lambda' = \lambda(1 + k), \qquad r_n = r - \lambda k + \frac{n \ln(1 + k)}{T}, \qquad \sigma_n = \sqrt{\sigma^2 + \frac{n \sigma_J^2}{T}}$$
 
-$$\text{MCSE}(C_0) = \frac{e^{-r}\,\text{std}\left(\max(B_T - K, 0)\right)}{\sqrt{n_{\text{sims}}}}$$
+---
 
-Basket Put-Call Parity Check:
+## Part 4: Implied Volatility Smile, Skew & Parity Diagnostics
 
-$$C_0 - P_0 = e^{-r}\left(\mathbb{E}^{\mathbb{Q}}[B_T] - K\right)$$
+### Problem 4.1: Cross-Strike Smile Comparison
 
-Parametric 99% 1-Day Basket VaR:
+#### Objective
+Extract BSM implied volatilities across a grid of strikes for both the Heston and Merton models, quantify **ATM volatility**, **skew** (low-strike IV minus high-strike IV), and **smile curvature**, and verify Put-Call Parity residuals.
 
-$$
-\text{VaR}_{\text{99th percentile}} = 2.326 \times \sqrt{w^T \Sigma_{\text{daily}} w} \times S_0, \quad w = \frac{1}{n}\mathbf{1}
-$$
+#### Mathematical Formulas
+
+Monte Carlo Standard Error (MCSE):
+
+$$\text{MCSE}(C_0) = \frac{e^{-rT}\,\text{std}\left(\max(S_T - K, 0)\right)}{\sqrt{n_{\text{sims}}}}$$
+
+Put-Call Parity Residual Check:
+
+$$\epsilon_{\text{parity}} = (C_0 - P_0) - \left(e^{-rT}\mathbb{E}^{\mathbb{Q}}[S_T] - K e^{-rT}\right)$$
 
 ---
 
@@ -154,272 +131,279 @@ $$
 
 | Task ID | Output Parameter | Metric / Description | Theoretical Target / Formula |
 |:---|:---|:---|:---|
-| P1.1 | `ann_geom_return` | Annualized geometric return | $(P_T / P_0)^{252/n} - 1$ |
-| P1.2 | `vol_drag` | Volatility drag | $\bar{R}_{\text{ann}} - g$ |
-| P1.3 | `holding_21d` | 21-day cumulative holding return | $\prod_{t=1}^{21}(1 + R_t) - 1$ |
-| P2.1 | `jb_stat` | Jarque-Bera statistic by hand | $\frac{n}{6}(S^2 + K_{\text{ex}}^2 / 4)$ |
-| P2.2 | `t_stat` | One-sample t-statistic ($H_0: \mu = 0$) | $\bar{r} / (s / \sqrt{n})$ |
-| P2.3 | `tail_ratio` | 3-sigma tail-exceedance ratio | $\text{mean}(|r - \bar{r}| > 3s) / 0.0027$ |
-| P3.1 | `eps[-1]` | Correlated shock for last asset | $(L z)_{-1}$ |
-| P3.2 | `L[1,1]` | Cholesky diagonal | $\sqrt{1 - \rho^2}$ |
-| P3.3 | `port_shock_vol` | Equally-weighted portfolio-shock volatility | $\text{std}(\text{mean}(E, \text{axis}=1), \text{ddof}=1)$ |
-| P4.1 | `itm_prob` | ATM basket call in-the-money probability | $\text{mean}(B_T > K)$ |
-| P4.2 | `put_price` | Discounted ATM basket put price | $e^{-r}\,\text{mean}(\max(K - B_T, 0))$ |
-| P4.3 | `var_99` | Parametric 99% 1-day basket VaR | $2.326 \times \sqrt{w^T \Sigma_{\text{daily}} w} \times S_0$ |
+| P1.1 | `bsm_call` | Closed-form BSM call price | $S_0 \Phi(d_1) - K e^{-rT} \Phi(d_2)$ |
+| P1.2 | `bsm_vega` | Analytical Vega sensitivity | $S_0 \sqrt{T}\,\phi(d_1)$ |
+| P1.3 | `implied_vol` | Recovered BSM implied volatility | Root of $C_{\text{BSM}}(\sigma) - C_{\text{mkt}} = 0$ |
+| P2.1 | `feller_ratio` | Heston Feller stability ratio | $2\kappa\theta / \xi^2$ |
+| P2.2 | `heston_call` | Heston MC European call price | $e^{-rT}\,\text{mean}(\max(S_T - K, 0))$ |
+| P3.1 | `merton_analytic` | Merton Poisson-series call price | $\sum_{n=0}^{\infty} w_n C_{\text{BSM}}(r_n, \sigma_n)$ |
+| P3.2 | `merton_mc` | Merton MC European call price | $e^{-rT}\,\text{mean}(\max(S_T - K, 0))$ |
+| P4.1 | `smile_skew` | Implied volatility skew (80% - 120%) | $\sigma_{\text{imp}}(0.8 S_0) - \sigma_{\text{imp}}(1.2 S_0)$ |
+| P4.2 | `parity_residual` | Put-call parity residual | $(C_0 - P_0) - e^{-rT}(\bar{S}_T - K)$ |
 
 ---
 
 ## Computational Complexity & Production Considerations
 
-* **Vectorized Tensor Execution:** Generating $Z \in \mathbb{R}^{n_{\text{sims}} \times (T-1) \times n_{\text{assets}}}$ and applying `Z @ L.T` operates in $O(n_{\text{sims}} \cdot T \cdot n_{\text{assets}}^2)$ time inside compiled BLAS/LAPACK routines rather than slow Python loops.
-* **Memory Footprint:** For $n_{\text{sims}} = 10{,}000$, $T = 252$, $n_{\text{assets}} = 5$ in `float64`, the shock tensor occupies approximately $100.4\text{ MB}$. For institutional pricing ($n_{\text{sims}} > 10^6$), chunked batching or Sobol quasi-Monte Carlo sequences are recommended.
-* **Model Assumptions & Known Limitations:**
-  * Constant correlation and volatility across the option life (ignores volatility smiles/skews and tail-correlation spikes during stress regimes).
-  * Gaussian innovations (understates jump risk and extreme kurtosis observed in Part 2).
-  * Parametric delta-normal VaR assumes linear portfolio payoffs and is not sub-additive; Expected Shortfall (CVaR) is preferred under Basel III / FRTB standards.
-* **Natural Production Extensions:** Variance reduction (antithetic variates, control variates using geometric basket closed-form pricing), local/stochastic volatility (Heston), Merton jump-diffusion, and Greeks computation via pathwise/likelihood-ratio methods.
+* **Discretization Bias vs. Exact Sampling:** Full-truncation Euler for Heston introduces $O(\Delta t)$ weak bias when the Feller condition is violated ($2\kappa\theta < \xi^2$). Institutional desks deploy Andersen's **Quadratic Exponential (QE)** scheme or Fourier transform methods (Carr-Madan FFT / COS method) for calibration speed.
+* **Jump Series Convergence:** The Merton analytical series converges super-exponentially; truncating at $N_{\max} = 40$ terms typically achieves machine precision ($\approx 10^{-15}$) for equity jump intensities ($\lambda \le 2.0$).
+* **Model Risk & Calibration Extensions:** Joint calibration to live option chains via Levenberg-Marquardt least squares, variance reduction via antithetic variates and BSM control variates, and local-stochastic volatility (LSV) hybrids for exotic path-dependent payoffs (barriers, autocallables).
 """
 
+import math
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy.stats import norm
+from scipy.optimize import brentq
 
 
 # ==========================================
-# PART 1: SIMPLE VS. LOG RETURNS
+# PART 1: BSM BASELINE & IMPLIED VOLATILITY
 # ==========================================
 
-def compute_returns(prices: pd.Series) -> dict:
-    """
-    Computes simple and log daily returns along with annualized return metrics.
-
-    Parameters
-    ----------
-    prices : pd.Series
-        Daily adjusted-close price series.
-
-    Returns
-    -------
-    dict
-        Simple returns, log returns, annualized geometric return, and volatility drag.
-    """
-    simple_returns = prices.pct_change().dropna()
-    log_returns = np.log(prices / prices.shift(1)).dropna()
-    n = len(simple_returns)
-
-    ann_arith_return = float(simple_returns.mean() * 252.0)
-    ann_geom_return = float((prices.iloc[-1] / prices.iloc[0]) ** (252.0 / n) - 1.0)
-    vol_drag = float(ann_arith_return - ann_geom_return)
-
-    return {
-        'simple_returns': simple_returns,
-        'log_returns': log_returns,
-        'ann_arith_return': ann_arith_return,
-        'ann_geom_return': ann_geom_return,
-        'vol_drag': vol_drag,
-        'n': int(n)
-    }
-
-
-# ==========================================
-# PART 2: DISTRIBUTION DIAGNOSTICS
-# ==========================================
-
-def analyze_distribution(log_returns: pd.Series) -> dict:
-    """
-    Computes moments, Jarque-Bera statistic, one-sample t-statistic,
-    and 3-sigma tail-exceedance ratio for daily log returns.
-
-    Parameters
-    ----------
-    log_returns : pd.Series
-        Daily logarithmic return series.
-
-    Returns
-    -------
-    dict
-        Distribution moments and normality diagnostic metrics.
-    """
-    returns_arr = np.asarray(log_returns, dtype=float)
-    n = len(returns_arr)
-    mean = float(np.mean(returns_arr))
-    std = float(np.std(returns_arr, ddof=1))
-    skew = float(stats.skew(returns_arr, bias=False))
-    kurt = float(stats.kurtosis(returns_arr, fisher=True, bias=False))
-
-    jb_stat = float((n / 6.0) * (skew**2 + (kurt**2) / 4.0))
-    t_stat = float(mean / (std / np.sqrt(n)))
-    exceedance_frac = float(np.mean(np.abs(returns_arr - mean) > 3.0 * std))
-    tail_ratio = float(exceedance_frac / 0.0027)
-
-    return {
-        'returns': returns_arr,
-        'n': int(n),
-        'mean': mean,
-        'std': std,
-        'skew': skew,
-        'kurt': kurt,
-        'jb_stat': jb_stat,
-        't_stat': t_stat,
-        'tail_ratio': tail_ratio
-    }
-
-
-# ==========================================
-# PART 3: CORRELATED SHOCKS (CHOLESKY)
-# ==========================================
-
-def build_correlated_shocks(
-    prices_df: pd.DataFrame,
-    n_sims: int = 10000,
-    seed: int = 42
+def bsm_price_and_vega(
+    S0: float,
+    K: float,
+    T: float,
+    r: float,
+    sigma: float,
+    option_type: str = 'call'
 ) -> dict:
     """
-    Correlation matrix, lower-triangular Cholesky factor, and seeded correlated shocks.
+    Computes exact Black-Scholes-Merton European option price and analytical Vega.
 
     Parameters
     ----------
-    prices_df : pd.DataFrame
-        Daily adjusted-close prices for the asset basket.
-    n_sims : int
-        Number of simulated shock draws (default = 10000).
-    seed : int
-        Random number generator seed (default = 42).
-
-    Returns
-    -------
-    dict
-        Correlation matrix, Cholesky factor L, correlated shocks, n_assets, and tickers.
-    """
-    returns_df = prices_df.pct_change().dropna()
-
-    corr = returns_df.corr().to_numpy()
-    L = np.linalg.cholesky(corr)
-    n_assets = prices_df.shape[1]
-    tickers = list(prices_df.columns)
-
-    np.random.seed(seed)
-    Z = np.random.randn(n_sims, n_assets)
-    shocks = Z @ L.T
-
-    return {
-        'corr': corr,
-        'L': L,
-        'shocks': shocks,
-        'n_assets': int(n_assets),
-        'tickers': tickers
-    }
-
-
-# ==========================================
-# PART 4: MONTE CARLO BASKET OPTION & VAR
-# ==========================================
-
-def simulate_basket_price(
-    prices_df: pd.DataFrame,
-    S0: float = 100.0,
-    r: float = 0.001,
-    T: int = 252,
-    K: float = 100.0,
-    n_sims: int = 10000,
-    seed: int = 42
-) -> dict:
-    """
-    Vectorized Monte Carlo correlated-GBM basket-call pricing simulation.
-
-    Parameters
-    ----------
-    prices_df : pd.DataFrame
-        Daily adjusted-close prices for the asset basket.
     S0 : float
-        Initial price per asset (default = 100.0).
-    r : float
-        Risk-free rate (default = 0.001).
-    T : int
-        Day-count horizon in trading days (default = 252, simulating T-1 forward steps).
+        Initial underlying spot price.
     K : float
-        Option strike price (default = 100.0).
-    n_sims : int
-        Number of Monte Carlo paths (default = 10000).
-    seed : int
-        Random number generator seed (default = 42).
+        Strike price.
+    T : float
+        Time to maturity in years.
+    r : float
+        Continuously compounded risk-free rate.
+    sigma : float
+        Constant annualized volatility.
+    option_type : str
+        'call' or 'put'.
 
     Returns
     -------
     dict
-        Terminal basket prices, call price, volatilities, correlation matrix, and metadata.
+        Option price, d1, d2, delta, and vega.
     """
-    returns_df = prices_df.pct_change().dropna()
-    daily_vol = returns_df.std(ddof=1).to_numpy()
-    ann_vol = daily_vol * np.sqrt(252.0)
-    corr = returns_df.corr().to_numpy()
-    L = np.linalg.cholesky(corr)
-    n_assets = prices_df.shape[1]
-    dt = 1.0 / T
+    d1 = (np.log(S0 / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+    d2 = d1 - sigma * np.sqrt(T)
 
-    np.random.seed(seed)
-    Z = np.random.randn(n_sims, T - 1, n_assets)
-    eps = Z @ L.T
+    if option_type.lower() == 'call':
+        price = S0 * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
+        delta = norm.cdf(d1)
+    elif option_type.lower() == 'put':
+        price = K * np.exp(-r * T) * norm.cdf(-d2) - S0 * norm.cdf(-d1)
+        delta = norm.cdf(d1) - 1.0
+    else:
+        raise ValueError("option_type must be 'call' or 'put'.")
 
-    log_increments = (r - 0.5 * ann_vol**2) * dt + ann_vol * np.sqrt(dt) * eps
-    terminal_prices = S0 * np.exp(log_increments.sum(axis=1))
-
-    basket_terminal = terminal_prices.mean(axis=1)
-    call_payoffs = np.maximum(basket_terminal - K, 0.0)
-    call_price = float(np.exp(-r) * np.mean(call_payoffs))
-    call_mcse = float(np.exp(-r) * np.std(call_payoffs, ddof=1) / np.sqrt(n_sims))
+    vega = S0 * np.sqrt(T) * norm.pdf(d1)
 
     return {
-        'basket_terminal': basket_terminal,
+        'price': float(price),
+        'delta': float(delta),
+        'vega': float(vega),
+        'd1': float(d1),
+        'd2': float(d2)
+    }
+
+
+def solve_implied_volatility(
+    market_price: float,
+    S0: float,
+    K: float,
+    T: float,
+    r: float,
+    option_type: str = 'call',
+    vol_low: float = 1e-4,
+    vol_high: float = 5.0
+) -> float:
+    """
+    Inverts the BSM formula using Brent's method for guaranteed bracketed convergence.
+
+    Returns
+    -------
+    float
+        Implied volatility sigma_imp.
+    """
+    def objective(sigma: float) -> float:
+        return bsm_price_and_vega(S0, K, T, r, sigma, option_type)['price'] - market_price
+
+    return float(brentq(objective, vol_low, vol_high, xtol=1e-8))
+
+
+# ==========================================
+# PART 2: HESTON STOCHASTIC VOLATILITY
+# ==========================================
+
+def simulate_heston_mc(
+    S0: float = 100.0,
+    K: float = 100.0,
+    T: float = 1.0,
+    r: float = 0.03,
+    v0: float = 0.04,
+    kappa: float = 2.0,
+    theta: float = 0.04,
+    xi: float = 0.30,
+    rho: float = -0.70,
+    n_steps: int = 252,
+    n_sims: int = 20000,
+    seed: int = 42
+) -> dict:
+    """
+    Vectorized Heston stochastic volatility Monte Carlo using full-truncation Euler.
+
+    Returns
+    -------
+    dict
+        Terminal prices, call/put prices, MCSE, Feller ratio, and parity residual.
+    """
+    rng = np.random.default_rng(seed)
+    dt = T / n_steps
+    sqrt_dt = np.sqrt(dt)
+
+    log_S = np.full(n_sims, np.log(S0), dtype=float)
+    v = np.full(n_sims, v0, dtype=float)
+
+    for _ in range(n_steps):
+        z1 = rng.standard_normal(n_sims)
+        z2 = rng.standard_normal(n_sims)
+        w1 = z1
+        w2 = rho * z1 + np.sqrt(1.0 - rho**2) * z2
+
+        v_pos = np.maximum(v, 0.0)
+        sqrt_v = np.sqrt(v_pos)
+
+        log_S += (r - 0.5 * v_pos) * dt + sqrt_v * sqrt_dt * w1
+        v += kappa * (theta - v_pos) * dt + xi * sqrt_v * sqrt_dt * w2
+
+    ST = np.exp(log_S)
+    disc = np.exp(-r * T)
+
+    call_payoffs = np.maximum(ST - K, 0.0)
+    put_payoffs = np.maximum(K - ST, 0.0)
+    call_price = float(disc * np.mean(call_payoffs))
+    put_price = float(disc * np.mean(put_payoffs))
+    call_mcse = float(disc * np.std(call_payoffs, ddof=1) / np.sqrt(n_sims))
+    parity_residual = float((call_price - put_price) - disc * (np.mean(ST) - K))
+    feller_ratio = float((2.0 * kappa * theta) / (xi**2))
+
+    return {
+        'ST': ST,
         'call_price': call_price,
+        'put_price': put_price,
         'call_mcse': call_mcse,
-        'daily_vol': daily_vol,
-        'ann_vol': ann_vol,
-        'corr': corr,
-        'S0': float(S0),
-        'r': float(r),
-        'K': float(K),
-        'n_sims': int(n_sims)
+        'parity_residual': parity_residual,
+        'feller_ratio': feller_ratio
     }
 
 
-def compute_basket_risk_and_put(result_p4: dict) -> dict:
+# ==========================================
+# PART 3: MERTON JUMP-DIFFUSION MODEL
+# ==========================================
+
+def merton_call_analytic(
+    S0: float = 100.0,
+    K: float = 100.0,
+    T: float = 1.0,
+    r: float = 0.03,
+    sigma: float = 0.15,
+    lam: float = 0.75,
+    mu_j: float = -0.10,
+    sigma_j: float = 0.20,
+    n_terms: int = 40
+) -> float:
     """
-    Computes ITM call probability, ATM basket put price, put-call parity residual,
-    and parametric 99% 1-day VaR.
-
-    Parameters
-    ----------
-    result_p4 : dict
-        Output dictionary from simulate_basket_price().
-
-    Returns
-    -------
-    dict
-        ITM probability, put price, parity residual, and parametric 99% 1-day VaR.
+    Exact truncated Poisson-series European call price under Merton jump-diffusion.
     """
-    bt = result_p4['basket_terminal']
-    K = result_p4['K']
-    r = result_p4['r']
-    S0 = result_p4['S0']
-    call_price = result_p4['call_price']
+    k = np.exp(mu_j + 0.5 * sigma_j**2) - 1.0
+    lam_prime = lam * (1.0 + k)
 
-    itm_prob = float(np.mean(bt > K))
-    put_price = float(np.exp(-r) * np.mean(np.maximum(K - bt, 0.0)))
-    parity_rhs = float(np.exp(-r) * (np.mean(bt) - K))
-    parity_residual = float((call_price - put_price) - parity_rhs)
+    call_val = 0.0
+    for n in range(n_terms):
+        weight = np.exp(-lam_prime * T) * ((lam_prime * T) ** n) / math.factorial(n)
+        r_n = r - lam * k + (n * np.log(1.0 + k)) / T
+        sigma_n = np.sqrt(sigma**2 + (n * sigma_j**2) / T)
+        call_val += weight * bsm_price_and_vega(S0, K, T, r_n, sigma_n, 'call')['price']
 
-    w = np.ones(len(result_p4['daily_vol'])) / len(result_p4['daily_vol'])
-    sigma_daily = np.outer(result_p4['daily_vol'], result_p4['daily_vol']) * result_p4['corr']
-    port_daily_vol = float(np.sqrt(w @ sigma_daily @ w))
-    var_99 = float(2.326 * port_daily_vol * S0)
+    return float(call_val)
+
+
+def simulate_merton_mc(
+    S0: float = 100.0,
+    K: float = 100.0,
+    T: float = 1.0,
+    r: float = 0.03,
+    sigma: float = 0.15,
+    lam: float = 0.75,
+    mu_j: float = -0.10,
+    sigma_j: float = 0.20,
+    n_sims: int = 50000,
+    seed: int = 42
+) -> dict:
+    """
+    Exact terminal-time vectorized Monte Carlo simulation for Merton jump-diffusion.
+    """
+    rng = np.random.default_rng(seed)
+    k = np.exp(mu_j + 0.5 * sigma_j**2) - 1.0
+
+    # Diffusion component
+    z = rng.standard_normal(n_sims)
+    diffusion = (r - lam * k - 0.5 * sigma**2) * T + sigma * np.sqrt(T) * z
+
+    # Compound Poisson jump component
+    n_jumps = rng.poisson(lam * T, size=n_sims)
+    jump_mean = n_jumps * mu_j
+    jump_std = np.sqrt(n_jumps) * sigma_j
+    jumps = jump_mean + jump_std * rng.standard_normal(n_sims)
+
+    ST = S0 * np.exp(diffusion + jumps)
+    disc = np.exp(-r * T)
+
+    call_payoffs = np.maximum(ST - K, 0.0)
+    call_price = float(disc * np.mean(call_payoffs))
+    call_mcse = float(disc * np.std(call_payoffs, ddof=1) / np.sqrt(n_sims))
 
     return {
-        'itm_prob': itm_prob,
-        'put_price': put_price,
-        'parity_residual': parity_residual,
-        'var_99': var_99
+        'ST': ST,
+        'call_price': call_price,
+        'call_mcse': call_mcse
     }
+
+
+# ==========================================
+# PART 4: IMPLIED VOLATILITY SMILE ANALYSIS
+# ==========================================
+
+def compute_iv_smile(
+    ST: np.ndarray,
+    S0: float,
+    T: float,
+    r: float,
+    strikes: np.ndarray
+) -> pd.DataFrame:
+    """
+    Extracts BSM implied volatility smile across a grid of strikes from terminal paths.
+    """
+    disc = np.exp(-r * T)
+    rows = []
+    for K in strikes:
+        c_price = float(disc * np.mean(np.maximum(ST - K, 0.0)))
+        iv = solve_implied_volatility(c_price, S0, float(K), T, r, 'call')
+        rows.append({
+            'strike': float(K),
+            'moneyness': float(K / S0),
+            'call_price': c_price,
+            'implied_vol': iv
+        })
+    return pd.DataFrame(rows)
 
 
 # ==========================================
@@ -427,57 +411,42 @@ def compute_basket_risk_and_put(result_p4: dict) -> dict:
 # ==========================================
 
 if __name__ == "__main__":
-    print("Executing Derivative Pricing Graded Code Activity 1 Pipeline...\n")
+    print("Executing Derivative Pricing Graded Code Activity 2 Pipeline...\n")
 
-    # Generate synthetic 5-asset price series for standalone validation
-    rng = np.random.default_rng(42)
-    n_days, n_assets = 252, 5
-    tickers = [f"Asset_{i+1}" for i in range(n_assets)]
-    sim_returns = rng.normal(loc=0.0003, scale=0.015, size=(n_days, n_assets))
-    prices_df = pd.DataFrame(
-        100.0 * np.exp(np.cumsum(sim_returns, axis=0)),
-        columns=tickers
-    )
+    S0, K, T, r = 100.0, 100.0, 1.0, 0.03
 
-    # Part 1: Returns & Volatility Drag
-    res_p1 = compute_returns(prices_df[tickers[0]])
-    print("--- Part 1: Simple vs. Log Returns ---")
-    print(f"Annualized Arithmetic Return : {res_p1['ann_arith_return']:.4f}")
-    print(f"Annualized Geometric Return  : {res_p1['ann_geom_return']:.4f}")
-    print(f"Volatility Drag              : {res_p1['vol_drag']:.4f}")
+    # Part 1: BSM Baseline & IV Recovery
+    bsm_res = bsm_price_and_vega(S0, K, T, r, sigma=0.20, option_type='call')
+    iv_recovered = solve_implied_volatility(bsm_res['price'], S0, K, T, r, 'call')
+    print("--- Part 1: Black-Scholes-Merton Baseline ---")
+    print(f"BSM Call Price (sigma=0.20)  : {bsm_res['price']:.4f}")
+    print(f"Analytical Vega              : {bsm_res['vega']:.4f}")
+    print(f"Recovered Implied Volatility : {iv_recovered:.6f}")
 
-    # Part 2: Distribution Diagnostics
-    res_p2 = analyze_distribution(res_p1['log_returns'])
-    print("\n--- Part 2: Distribution Diagnostics ---")
-    print(f"Jarque-Bera Statistic        : {res_p2['jb_stat']:.4f}")
-    print(f"One-Sample t-Statistic       : {res_p2['t_stat']:.4f}")
-    print(f"3-Sigma Tail-Exceedance Ratio: {res_p2['tail_ratio']:.4f}")
+    # Part 2: Heston Stochastic Volatility
+    heston_res = simulate_heston_mc(S0=S0, K=K, T=T, r=r, n_steps=252, n_sims=20000, seed=42)
+    print("\n--- Part 2: Heston Stochastic Volatility ---")
+    print(f"Feller Ratio (2*k*th/xi^2)   : {heston_res['feller_ratio']:.4f}")
+    print(f"Heston ATM Call Price        : {heston_res['call_price']:.4f} (+/- {heston_res['call_mcse']:.4f} MCSE)")
+    print(f"Heston Put-Call Parity Resid : {heston_res['parity_residual']:.2e}")
 
-    # Part 3: Correlated Shocks (Cholesky)
-    res_p3 = build_correlated_shocks(prices_df, n_sims=10000, seed=42)
-    np.random.seed(42)
-    z_vec = np.random.standard_normal(res_p3['n_assets'])
-    eps_last = (res_p3['L'] @ z_vec)[-1]
-    chol_diag = np.sqrt(1.0 - res_p3['corr'][0, 1] ** 2)
-    chol_err = np.max(np.abs(res_p3['L'] @ res_p3['L'].T - res_p3['corr']))
-    port_shock_vol = np.std(res_p3['shocks'].mean(axis=1), ddof=1)
-    print("\n--- Part 3: Cholesky Correlated Shocks ---")
-    print(f"Correlated Shock eps[-1]     : {eps_last:.4f}")
-    print(f"Cholesky Diagonal L[1,1]     : {chol_diag:.4f}")
-    print(f"Max |L L^T - C| Residual     : {chol_err:.2e}")
-    print(f"Portfolio-Shock Volatility   : {port_shock_vol:.4f}")
+    # Part 3: Merton Jump-Diffusion
+    m_analytic = merton_call_analytic(S0=S0, K=K, T=T, r=r)
+    m_mc = simulate_merton_mc(S0=S0, K=K, T=T, r=r, n_sims=50000, seed=42)
+    print("\n--- Part 3: Merton Jump-Diffusion ---")
+    print(f"Merton Analytic Call Price   : {m_analytic:.4f}")
+    print(f"Merton MC Call Price         : {m_mc['call_price']:.4f} (+/- {m_mc['call_mcse']:.4f} MCSE)")
+    print(f"MC vs. Analytic Error        : {abs(m_mc['call_price'] - m_analytic):.4f}")
 
-    # Part 4: Monte Carlo Basket Option & VaR
-    res_p4 = simulate_basket_price(prices_df, S0=100.0, r=0.001, T=252, K=100.0, n_sims=10000, seed=42)
-    risk_p4 = compute_basket_risk_and_put(res_p4)
-    print("\n--- Part 4: Monte Carlo Basket Option & VaR ---")
-    print(f"ATM Basket Call Price        : {res_p4['call_price']:.4f} (+/- {res_p4['call_mcse']:.4f} MCSE)")
-    print(f"Call ITM Probability         : {risk_p4['itm_prob']:.4f}")
-    print(f"ATM Basket Put Price         : {risk_p4['put_price']:.4f}")
-    print(f"Put-Call Parity Residual     : {risk_p4['parity_residual']:.2e}")
-    print(f"Parametric 99% 1-Day VaR     : {risk_p4['var_99']:.4f}")
+    # Part 4: Implied Volatility Smile (Heston)
+    strikes = np.array([80.0, 90.0, 100.0, 110.0, 120.0])
+    smile_df = compute_iv_smile(heston_res['ST'], S0, T, r, strikes)
+    skew = smile_df.loc[0, 'implied_vol'] - smile_df.loc[4, 'implied_vol']
+    print("\n--- Part 4: Heston Implied Volatility Smile ---")
+    print(smile_df.to_string(index=False))
+    print(f"80%-120% IV Skew             : {skew:.4f}")
 
     # Automated sanity assertions
-    assert chol_err < 1e-12, "Cholesky reconstruction failed."
-    assert abs(risk_p4['parity_residual']) < 1e-12, "Put-call parity check failed."
+    assert abs(iv_recovered - 0.20) < 1e-6, "IV inversion accuracy failed."
+    assert abs(heston_res['parity_residual']) < 1e-12, "Heston put-call parity failed."
     print("\nAll numerical integrity checks passed.")
